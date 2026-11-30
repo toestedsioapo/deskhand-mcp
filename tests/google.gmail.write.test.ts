@@ -309,6 +309,22 @@ describe("getDraft", () => {
     expect(await provider(["gmail-draft-get-not-draft"]).getDraft("dr-1")).toBeNull();
   });
 
+  it("a draft moved to Trash is null, and is not a thread draft: the user deleted it", async () => {
+    const f = (async (input: string | URL | Request) => {
+      const message = {
+        id: "dm-1",
+        threadId: "t-reply",
+        labelIds: ["DRAFT", "TRASH"],
+        payload: { mimeType: "text/plain", headers: [], body: { data: "" } },
+      };
+      const json = String(input).includes("/drafts/") ? { id: "dr-1", message } : { drafts: [{ id: "dr-1", message }] };
+      return new Response(JSON.stringify(json), { status: 200 });
+    }) as typeof fetch;
+    const p = createGmailProvider({ fetch: f, configDir: home.home, now: () => NOW, oauth: { fetch: f, endpoints: GOOGLE_ENDPOINTS, now: () => NOW } });
+    expect(await p.getDraft("dr-1")).toBeNull();
+    expect(await p.threadDrafts("t-reply")).toEqual([]);
+  });
+
   it("an unusable read is an error, never null", async () => {
     expect(await reject(provider(["gmail-draft-get-unusable"]).getDraft("dr-1"))).toBeInstanceOf(ProviderError);
   });

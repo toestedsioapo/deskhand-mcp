@@ -158,6 +158,7 @@ describe("apply through Gmail", () => {
   it("after a crashed attempt, an existing draft with the approved content is recovered with no POST", async () => {
     const { hh, id } = await setup(BY_CONTENT);
     expect(takeWriteClaim(hh.ctx, id)).toMatchObject({ ok: true }); // the earlier attempt, which died before recording
+    now = BASE + HOLD;
     expect(await applyAction(hh.ctx, id)).toMatchObject({ ok: true, replayed: true, output: { draft_id: "dr-1" } });
     expect(status(hh, id)).toBe("applied");
     expect(draftPosts()).toHaveLength(0);

@@ -380,6 +380,11 @@ describe("gate 7a: a swept plan whose draft already exists is recovered (carried
     // ... and the sweep then removed the body (plan_hash unchanged by construction).
     const { body: _b, ...rest } = plan.draft;
     hh.db.run("UPDATE actions SET plan_json = ? WHERE id = ?", [canonicalJson({ ...plan, draft: { ...rest, bodyRemoved: true } }), id]);
+    // While the crashed apply's claim is live its POST may be in flight: refused, never failed (re-review 2026-11-30).
+    expect(await applyAction(hh.ctx, id)).toMatchObject({ ok: false, errorCode: "PROVIDER_ERROR" });
+    expect(getAction(hh.db, id)!.status).toBe("approved");
+    const later = new Date(hh.ctx.clock().getTime() + 60_000);
+    hh.ctx.clock = () => later;
     const r = await applyAction(hh.ctx, id);
     expect(r).toMatchObject({ ok: true, replayed: true });
     expect(JSON.stringify(r)).not.toContain(SECRET);

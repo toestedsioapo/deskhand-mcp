@@ -1,6 +1,7 @@
 import type { AppContext } from "../app-context.js";
 import { appendEvent } from "../ledger/events.js";
 import { isoNow } from "../ledger/ids.js";
+import { hasSpentClaim } from "./write-claim.js";
 
 /**
  * Provider write ids recorded in the ledger (M4b live check, 2026-11-25). Gmail rewrites a draft's Message-ID, so a
@@ -16,9 +17,10 @@ export interface WriteRecords {
    */
   record(writeId: string): boolean;
   /**
-   * True when this action may already have written: an earlier apply took a write claim (a `write_claimed` row other
-   * than this apply's own), or this apply's own POST has started. Only then may a lookup adopt a write by its content,
-   * so an action never adopts a draft another action's in-flight POST just created (M4b re-review).
+   * True when this action may have written and that write is over: an earlier claim (not this apply's own) was never
+   * released and its hold has passed, or this apply's own POST started and was not provably refused. Only then may a
+   * lookup adopt a write by its content, so an action never adopts a draft it did not write while the real one is in
+   * flight or was never sent (M4b re-reviews).
    */
   mayHaveWritten(): boolean;
 }
@@ -27,6 +29,8 @@ export interface WriteRecords {
 export interface EngineWriteRecords extends WriteRecords {
   holdingClaim(claimId: number): void;
   writing(): void;
+  /** This apply's write failed in a way that proves nothing was written. */
+  notWritten(): void;
 }
 
 interface LandedRow {
@@ -62,6 +66,9 @@ export function writeRecords(ctx: AppContext, actionId: string): EngineWriteReco
     writing() {
       started = true;
     },
+    notWritten() {
+      started = false;
+    },
     landed() {
       const rows = ctx.db.all<LandedRow>(
         "SELECT action_id, preview_json FROM events WHERE action_id = ? AND kind = 'write_landed' ORDER BY id DESC",
@@ -70,12 +77,7 @@ export function writeRecords(ctx: AppContext, actionId: string): EngineWriteReco
       return rows.map(writeIdOf).filter((id): id is string => id !== undefined);
     },
     mayHaveWritten() {
-      if (started) return true;
-      const row = ctx.db.get<{ n: number }>(
-        "SELECT count(*) AS n FROM events WHERE action_id = ? AND kind = 'write_claimed' AND id IS NOT ?",
-        [actionId, ownClaim ?? null],
-      );
-      return row !== undefined && row.n > 0;
+      return started || hasSpentClaim(ctx, actionId, ownClaim);
     },
     record(writeId) {
       return ctx.db.transaction((): boolean => {

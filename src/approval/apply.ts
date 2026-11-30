@@ -324,6 +324,8 @@ export async function applyAction(ctx: AppContext, actionId: string): Promise<Ap
   // 7a. A plan that can no longer be written (a draft whose body was swept) fails here, after recovery and expiry,
   // so the provider is never asked to write it.
   if (kind.writable && !kind.writable(validPlan)) {
+    // An earlier apply's POST may still be landing: not terminal, a later apply recovers its draft.
+    if (hasLiveClaim(ctx, actionId)) return refuse(ctx, actionId, true, "PROVIDER_ERROR", STILL_LANDING);
     return fail(ctx, actionId, "PLAN_MODIFIED", CONTENT_REMOVED);
   }
   // 8. Re-check against the real world. A read error is retryable (status unchanged).
@@ -384,6 +386,9 @@ export async function applyAction(ctx: AppContext, actionId: string): Promise<Ap
   } catch (e) {
     // The write may have happened anyway (e.g. a timeout after the provider accepted it): look for our event.
     const ambiguous = e instanceof ProviderError && e.retryable;
+    // A sign-in failure or a definite provider answer means no write: a lookup must not adopt a look-alike by content.
+    // Any other error proves nothing. A recorded id is still looked up.
+    if (e instanceof AuthRequiredError || (e instanceof ProviderError && !e.retryable)) writes.notWritten();
     const after = await lookup();
     if ("failed" in after) {
       if (!ambiguous) {

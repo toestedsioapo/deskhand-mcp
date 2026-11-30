@@ -268,9 +268,9 @@ describe("exits known to have sent no POST release the claim", () => {
     expect(released(hh, id)).toEqual([claims(hh, id).at(-1)!.id]);
   });
 
-  it("an auth failure whose follow-up lookup finds the draft is recovered, with no release", async () => {
+  it("an auth failure after the draft id was recorded is recovered by that id, with no release", async () => {
     const { hh, id, state } = await setup();
-    state.postFails = { error: new AuthRequiredError(), lands: true };
+    state.postFails = { error: new AuthRequiredError(), lands: true, confirmed: true };
     expect(await applyAction(hh.ctx, id)).toMatchObject({ ok: true, replayed: true });
     expect(released(hh, id)).toEqual([]);
     expect(status(hh, id)).toBe("applied");

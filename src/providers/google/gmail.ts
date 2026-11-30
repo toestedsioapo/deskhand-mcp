@@ -100,7 +100,7 @@ function toMessage(threadId: string, v: { m: Obj; id: string; labels: string[]; 
 
 interface StoredDraft {
   ref: DraftRef;
-  /** The message carries the `DRAFT` label. */
+  /** The message carries the `DRAFT` label and not `TRASH` (a trashed draft is one the user deleted). */
   isDraft: boolean;
 }
 
@@ -116,9 +116,10 @@ function storedDraft(op: string, json: Obj): StoredDraft {
     throw unreadable(op);
   }
   const [to, cc, bcc] = [strictRecipients(m.payload, "To"), strictRecipients(m.payload, "Cc"), strictRecipients(m.payload, "Bcc")];
+  const labels = labelsOf(op, m);
   const body = messageBody(m.payload, Number.POSITIVE_INFINITY).text.replace(/\r\n/g, "\n");
   return {
-    isDraft: labelsOf(op, m).includes("DRAFT"),
+    isDraft: labels.includes("DRAFT") && !labels.includes("TRASH"),
     ref: {
       draftId: json.id,
       messageId: m.id,
@@ -211,7 +212,7 @@ export function createGmailProvider(deps: GoogleHttpDeps): MailProvider {
       return visibleMessages(op, okBody(op, res)).map((v) => v.id);
     },
 
-    /** M4b live check: the draft by the id Gmail returned. Gone, or no longer a draft (sent), is null. */
+    /** M4b live check: the draft by the id Gmail returned. Gone, trashed, or no longer a draft (sent), is null. */
     async getDraft(draftId: string): Promise<DraftRef | null> {
       const found = await readDraft("getDraft", draftId);
       return found?.isDraft ? found.ref : null;

@@ -55,6 +55,18 @@ function isHeld(ctx: AppContext, actionId: string, claim: ClaimRow): boolean {
   return !isReleased(ctx, actionId, claim.id) && !(ageOf(ctx, claim) >= WRITE_CLAIM_HOLD_MS);
 }
 
+/**
+ * True when a claim of this action other than `ownClaim` may have left a write behind that can no longer be running:
+ * not released (a release means no POST was sent) and past the hold (until then its POST may still be in flight).
+ */
+export function hasSpentClaim(ctx: AppContext, actionId: string, ownClaim: number | undefined): boolean {
+  const claims = ctx.db.all<ClaimRow>(
+    "SELECT id, ts FROM events WHERE action_id = ? AND kind = 'write_claimed' AND id IS NOT ?",
+    [actionId, ownClaim ?? null],
+  );
+  return claims.some((c) => !isReleased(ctx, actionId, c.id) && !isHeld(ctx, actionId, c));
+}
+
 /** Gate 8b: inserts a `write_claimed` row unless the plan is no longer approved or another claim is held. */
 export function takeWriteClaim(ctx: AppContext, actionId: string): WriteClaim {
   return ctx.db.transaction((): WriteClaim => {
